@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed() { return request.auth != null; }
+  function uid() { return request.auth.uid; }
+  match /profiles/{id} {
+   allow get: if signed() && uid() == id;
+   allow create: if signed() && uid() == id && request.resource.data.keys().hasOnly(['name']) && request.resource.data.name is string && request.resource.data.name.size() <= 30;
+  }
+  match /rooms/{id} {
+   function member() { return signed() && uid() in [resource.data.white,resource.data.black]; }
+   function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+   allow get: if signed() && (member() || resource.data.black == '');
+   allow create: if signed() && request.resource.data == {'white':uid(),'black':'','moves':[],'end':'','offer':''};
+   allow update: if signed() && resource.data.end == '' && (
+    (resource.data.black == '' && resource.data.white != uid() && changed().hasOnly(['black']) && request.resource.data.black == uid()) ||
+    (member() && resource.data.black != '' && (
+     (changed().hasOnly(['moves','offer']) && request.resource.data.moves is list && request.resource.data.moves.size() == resource.data.moves.size()+1 && request.resource.data.moves.size() <= 1000 && request.resource.data.moves == resource.data.moves.concat([request.resource.data.moves[resource.data.moves.size()]]) && request.resource.data.moves[resource.data.moves.size()] is string && request.resource.data.moves[resource.data.moves.size()].size() <= 80 && request.resource.data.offer == '' && uid() == (resource.data.moves.size()%2 == 0 ? resource.data.white : resource.data.black)) ||
+     (changed().hasOnly(['offer']) && (request.resource.data.offer == uid() || (resource.data.offer != uid() && request.resource.data.offer == ''))) ||
+     (changed().hasOnly(['end','offer']) && request.resource.data.offer == '' && (request.resource.data.end == (uid() == resource.data.white ? 'b' : 'w') || (request.resource.data.end == 'd' && resource.data.offer != '' && resource.data.offer != uid())))
+    ))
+   );
+  }
+ }
+}
